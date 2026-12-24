@@ -1,0 +1,454 @@
+.github/workflows/build-apk.yml
+settings.gradle.kts
+build.gradle.kts
+app/build.gradle.kts
+app/src/main/AndroidManifest.xml
+app/src/main/res/layout/activity_main.xml
+app/src/main/java/com/example/murderparty/MainActivity.kt
+app/src/main/java/com/example/murderparty/GameRenderer3D.kt
+name: Build Murder Party 3D APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+          cache: "gradle"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MurderParty-3D-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "MurderParty3D"
+include(":app")
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.example.murderparty"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.example.murderparty"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+}
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="true"
+        android:label="Murder Party 3D"
+        android:theme="@style/Theme.AppCompat.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <android.opengl.GLSurfaceView
+        android:id="@+id/glSurfaceView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/hudText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="16dp"
+        android:background="#88000000"
+        android:padding="8dp"
+        android:text="Роль: МИРНЫЙ | Взлом: 0%"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/btnForward"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="96dp"
+        android:layout_marginBottom="104dp"
+        android:text="W" />
+
+    <Button
+        android:id="@+id/btnBack"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="96dp"
+        android:layout_marginBottom="20dp"
+        android:text="S" />
+
+    <Button
+        android:id="@+id/btnLeft"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="62dp"
+        android:text="A" />
+
+    <Button
+        android:id="@+id/btnRight"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="176dp"
+        android:layout_marginBottom="62dp"
+        android:text="D" />
+
+    <Button
+        android:id="@+id/btnAction"
+        android:layout_width="112dp"
+        android:layout_height="112dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="28dp"
+        android:layout_marginBottom="36dp"
+        android:text="ДЕЙСТВИЕ" />
+</FrameLayout>
+package com.example.murderparty
+
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.cos
+import kotlin.math.sin
+
+data class WallBox(val x: Float, val z: Float, val halfW: Float, val halfD: Float, val height: Float)
+
+class GameRenderer3D : GLSurfaceView.Renderer {
+    private val projMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val mvpMatrix = FloatArray(16)
+
+    private var program = 0
+    var playerX = 0f
+    var playerZ = 7f
+    var yaw = 0f
+    var actionFlash = 0f
+
+    private val walls = listOf(
+        WallBox(-5f, 0f, 1.2f, 3.5f, 3.2f),
+        WallBox(5f, -2f, 2.0f, 1.2f, 3.2f),
+        WallBox(0f, -6f, 3.0f, 1.0f, 3.2f)
+    )
+
+    private val cubeVertices = floatArrayOf(
+        // Front
+        -0.5f, -0.5f,  0.5f,   0.5f, -0.5f,  0.5f,   0.5f,  0.5f,  0.5f,
+        -0.5f, -0.5f,  0.5f,   0.5f,  0.5f,  0.5f,  -0.5f,  0.5f,  0.5f,
+        // Back
+        -0.5f, -0.5f, -0.5f,  -0.5f,  0.5f, -0.5f,   0.5f,  0.5f, -0.5f,
+        -0.5f, -0.5f, -0.5f,   0.5f,  0.5f, -0.5f,   0.5f, -0.5f, -0.5f,
+        // Top
+        -0.5f,  0.5f, -0.5f,  -0.5f,  0.5f,  0.5f,   0.5f,  0.5f,  0.5f,
+        -0.5f,  0.5f, -0.5f,   0.5f,  0.5f,  0.5f,   0.5f,  0.5f, -0.5f,
+        // Left
+        -0.5f, -0.5f, -0.5f,  -0.5f, -0.5f,  0.5f,  -0.5f,  0.5f,  0.5f,
+        -0.5f, -0.5f, -0.5f,  -0.5f,  0.5f,  0.5f,  -0.5f,  0.5f, -0.5f,
+        // Right
+         0.5f, -0.5f, -0.5f,   0.5f,  0.5f,  0.5f,   0.5f, -0.5f,  0.5f,
+         0.5f, -0.5f, -0.5f,   0.5f,  0.5f, -0.5f,   0.5f,  0.5f,  0.5f,
+        // Bottom
+        -0.5f, -0.5f, -0.5f,   0.5f, -0.5f, -0.5f,   0.5f, -0.5f,  0.5f,
+        -0.5f, -0.5f, -0.5f,   0.5f, -0.5f,  0.5f,  -0.5f, -0.5f,  0.5f
+    )
+
+    private val vertexBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(cubeVertices.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+        .apply {
+            put(cubeVertices)
+            position(0)
+        }
+
+    private val vertexShader = """
+        uniform mat4 uMVP;
+        attribute vec3 aPos;
+        void main() {
+            gl_Position = uMVP * vec4(aPos, 1.0);
+        }
+    """.trimIndent()
+
+    private val fragmentShader = """
+        precision mediump float;
+        uniform vec4 uColor;
+        void main() {
+            gl_FragColor = uColor;
+        }
+    """.trimIndent()
+
+    fun moveRelative(forwardStep: Float, strafeStep: Float) {
+        val fwdX = sin(yaw)
+        val fwdZ = -cos(yaw)
+        val rightX = cos(yaw)
+        val rightZ = sin(yaw)
+
+        val nextX = (playerX + fwdX * forwardStep + rightX * strafeStep).coerceIn(-12f, 12f)
+        val nextZ = (playerZ + fwdZ * forwardStep + rightZ * strafeStep).coerceIn(-12f, 12f)
+
+        if (!collides(nextX, playerZ)) playerX = nextX
+        if (!collides(playerX, nextZ)) playerZ = nextZ
+    }
+
+    private fun collides(x: Float, z: Float): Boolean {
+        val r = 0.65f
+        return walls.any { w ->
+            kotlin.math.abs(x - w.x) < (w.halfW + r) &&
+                kotlin.math.abs(z - w.z) < (w.halfD + r)
+        }
+    }
+
+    fun triggerAction() {
+        actionFlash = 1f
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0.09f, 0.11f, 0.16f, 1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+        program = GLES20.glCreateProgram().also {
+            GLES20.glAttachShader(it, vs)
+            GLES20.glAttachShader(it, fs)
+            GLES20.glLinkProgram(it)
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+        val ratio = width.toFloat() / height.coerceAtLeast(1)
+        Matrix.perspectiveM(projMatrix, 0, 65f, ratio, 0.1f, 120f)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (actionFlash > 0f) actionFlash = (actionFlash - 0.06f).coerceAtLeast(0f)
+
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val camDist = 7.5f
+        val camX = playerX - sin(yaw) * camDist
+        val camZ = playerZ + cos(yaw) * camDist
+
+        Matrix.setLookAtM(viewMatrix, 0, camX, 4.2f, camZ, playerX, 1.1f, playerZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        GLES20.glUseProgram(program)
+        val posHandle = GLES20.glGetAttribLocation(program, "aPos")
+        val mvpHandle = GLES20.glGetUniformLocation(program, "uMVP")
+        val colorHandle = GLES20.glGetUniformLocation(program, "uColor")
+
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 0, vertexBuffer)
+
+        // Пол арены
+        drawBox(0f, -0.6f, 0f, 26f, 0.2f, 26f, floatArrayOf(0.18f, 0.21f, 0.28f, 1f), mvpHandle, colorHandle)
+
+        // Игрок
+        val playerColor = if (actionFlash > 0f) {
+            floatArrayOf(1f, 0.3f, 0.3f, 1f)
+        } else {
+            floatArrayOf(0.95f, 0.85f, 0.2f, 1f)
+        }
+        drawBox(playerX, 0.5f, playerZ, 1f, 2f, 1f, playerColor, mvpHandle, colorHandle)
+
+        // Стены карты
+        for (w in walls) {
+            drawBox(w.x, w.height / 2f - 0.5f, w.z, w.halfW * 2f, w.height, w.halfD * 2f,
+                floatArrayOf(0.45f, 0.35f, 0.58f, 1f), mvpHandle, colorHandle)
+        }
+
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawBox(
+        x: Float, y: Float, z: Float,
+        sx: Float, sy: Float, sz: Float,
+        color: FloatArray,
+        mvpHandle: Int,
+        colorHandle: Int
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, y, z)
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniform4fv(colorHandle, 1, color, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cubeVertices.size / 3)
+    }
+
+    private fun compileShader(type: Int, src: String): Int =
+        GLES20.glCreateShader(type).also {
+            GLES20.glShaderSource(it, src)
+            GLES20.glCompileShader(it)
+        }
+}
+package com.example.murderparty
+
+import android.annotation.SuppressLint
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var glView: GLSurfaceView
+    private lateinit var renderer: GameRenderer3D
+    private lateinit var hudText: TextView
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var moveFwd = 0f
+    private var moveStrafe = 0f
+    private var lastTouchX = 0f
+    private var hackPercent = 0
+    private var actionCount = 0
+
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            if (moveFwd != 0f || moveStrafe != 0f) {
+                renderer.moveRelative(moveFwd * 0.25f, moveStrafe * 0.25f)
+            }
+            if (hackPercent < 100) {
+                hackPercent = (hackPercent + 1).coerceAtMost(100)
+                hudText.text = "Роль: МИРНЫЙ | Взлом: $hackPercent% | Действий: $actionCount"
+            }
+            handler.postDelayed(this, 50L)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_main)
+
+        glView = findViewById(R.id.glSurfaceView)
+        hudText = findViewById(R.id.hudText)
+
+        renderer = GameRenderer3D()
+        glView.setEGLContextClientVersion(2)
+        glView.setRenderer(renderer)
+
+        bindHoldButton(findViewById(R.id.btnForward)) { active -> moveFwd = if (active) 1f else 0f }
+        bindHoldButton(findViewById(R.id.btnBack)) { active -> moveFwd = if (active) -1f else 0f }
+        bindHoldButton(findViewById(R.id.btnLeft)) { active -> moveStrafe = if (active) -1f else 0f }
+        bindHoldButton(findViewById(R.id.btnRight)) { active -> moveStrafe = if (active) 1f else 0f }
+
+        findViewById<Button>(R.id.btnAction).setOnClickListener {
+            actionCount += 1
+            renderer.triggerAction()
+            hudText.text = "Роль: МИРНЫЙ | Взлом: $hackPercent% | Действий: $actionCount"
+        }
+
+        glView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> lastTouchX = event.x
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - lastTouchX
+                    renderer.yaw += dx * 0.008f
+                    lastTouchX = event.x
+                }
+            }
+            true
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindHoldButton(button: Button, onState: (Boolean) -> Unit) {
+        button.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { onState(true); true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onState(false); true }
+                else -> false
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glView.onResume()
+        handler.post(tickRunnable)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(tickRunnable)
+        glView.onPause()
+        super.onPause()
+    }
+}
